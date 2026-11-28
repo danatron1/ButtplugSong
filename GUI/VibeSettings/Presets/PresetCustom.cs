@@ -1,4 +1,5 @@
 ﻿using GoodVibes;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -36,15 +37,24 @@ public class PresetCustom : Preset
     {
         Dictionary<string, object> settings = new();
 
-        //Load settings from file
-        if (File.Exists(UserSettingsPath))
+        //Load settings from file. A hand-mangled file must not stop the mod from starting,
+        //so skip bad lines instead of throwing out of the constructor.
+        try
         {
-            foreach (string line in File.ReadAllLines(UserSettingsPath))
+            if (File.Exists(UserSettingsPath))
             {
-                string[] parts = line.Split('=');
-                if (parts.Length < 2) continue;
-                settings.Add(parts[0], parts[1]);
+                foreach (string line in File.ReadAllLines(UserSettingsPath))
+                {
+                    // Split on the first '=' only, so values containing one survive.
+                    string[] parts = line.Split('=', 2);
+                    if (parts.Length < 2 || parts[0].Length == 0) continue;
+                    settings[parts[0]] = parts[1];
+                }
             }
+        }
+        catch (Exception e)
+        {
+            VibeManager.Instance.Log($"Could not read {Path.GetFileName(UserSettingsPath)}: {e.Message}");
         }
 
         //settings must have base preset.
