@@ -94,11 +94,20 @@ internal class NetworkSettings : GUISection, IPresetLoadable
     }
     public void AddDevice(ButtplugDevice device)
     {
+        //DeviceConnected fires on the WS reader task; DeviceUI mutates the visual tree, so defer to the UI tick
+        _debuggingHelpLabel.schedule.Execute(() => AddDeviceOnUI(device));
+    }
+    private void AddDeviceOnUI(ButtplugDevice device)
+    {
         if (device is null || Devices.ContainsKey(device)) return;
         Devices[device] = new DeviceUI(device, this);
         _debuggingHelpLabel.AddToClassList("hide");
     }
     public void RemoveDevice(ButtplugDevice device)
+    {
+        _debuggingHelpLabel.schedule.Execute(() => RemoveDeviceOnUI(device));
+    }
+    private void RemoveDeviceOnUI(ButtplugDevice device)
     {
         if (device is null || !Devices.TryGetValue(device, out DeviceUI? deviceUI)) return;
         deviceUI.Unload();
@@ -106,6 +115,10 @@ internal class NetworkSettings : GUISection, IPresetLoadable
         if (Devices.Count == 0) _debuggingHelpLabel.RemoveFromClassList("hide");
     }
     public void RemoveAllDevices()
+    {
+        _debuggingHelpLabel.schedule.Execute(RemoveAllDevicesOnUI);
+    }
+    private void RemoveAllDevicesOnUI()
     {
         foreach (var device in Devices.Values) device.Unload();
         Devices.Clear();
