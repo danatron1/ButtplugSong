@@ -42,7 +42,9 @@ public class PlugManager
     public int Port { get; private set; }
     public int RetryAttempts { get; private set; }
     private int tryConnectAttempts = 0;
-    private int clientResetAttempts = 0;
+    //back off between failed connect cycles, and re-arm the budget so a late intiface still connects
+    private DateTime _nextConnectAttemptUtc = DateTime.MinValue;
+
     internal float currentPower = 0;
     internal bool rotationEnabled = false;
     internal bool rotateClockwise = true;
@@ -87,8 +89,10 @@ public class PlugManager
         Client.ErrorReceived -= ClientOnErrorReceived;
 
         try { Client.Disconnect(); }
-        catch { }
+        catch (Exception ex) { Log($"Error disconnecting client: {ex.Message}"); }
         Client = null;
+        //programmatic disconnects don't come back through ServerDisconnect - say it here for the UI cleanup
+        DisconnectedFromServer?.Invoke();
     }
 
     private void SetupClient()
@@ -114,7 +118,12 @@ public class PlugManager
     {
         if (Status == PlugManagerStatus.ShutDown) return false;
         if (Status == PlugManagerStatus.Uninitialized) SetupClient();
-        if (tryConnectAttempts >= RetryAttempts) return false; //retry attempt limit reached. 
+        // Retry counter is only reset on a successful connect (below) or when a fresh PlugManager
+        // is constructed via VibeManager.ReconnectPlug (the GUI reconnect path). If the cap is
+        // hit during the auto-reconnect loop in ClientOnServerDisconnectAsync, subsequent
+        // EnsureClientExists -> TryConnect calls will short-circuit here until the user clicks
+        // reconnect in the GUI (which builds a new PlugManager from scratch).
+        if (tryConnectAttempts >= RetryAttempts) return false; //retry attempt limit reached.
         tryConnectAttempts++;
         Status = PlugManagerStatus.ConnectingToServer;
         try
@@ -182,13 +191,18 @@ public class PlugManager
     }
 
     bool _tryingToReconnect = false;
-    private async void ClientOnServerDisconnect()
+    private void ClientOnServerDisconnect()
+    {
+        _ = ClientOnServerDisconnectAsync();
+    }
+
+    private async Task ClientOnServerDisconnectAsync()
     {
         if (Status == PlugManagerStatus.ShutDown) return;
         if (_tryingToReconnect) return;
         Log("Disconnected from server.");
         DisconnectedFromServer?.Invoke();
-        _tryingToReconnect = true; 
+        _tryingToReconnect = true;
         SetupClient();
 
         while (tryConnectAttempts < RetryAttempts)
@@ -227,23 +241,18 @@ public class PlugManager
         }
         if (!Client.Connected)
         {
-            if (clientResetAttempts > RetryAttempts) return; //silently exit early if given up - prevents console spam.
+            //back off instead of rebuilding the client every tick, and keep trying - intiface may
+            //still come up later, and a quiet retry every 5s beats giving up until a manual reconnect
+            if (DateTime.UtcNow < _nextConnectAttemptUtc) return;
             Log("Intiface Client is disconnected - Is the server running?");
             if (!await TryConnect())
             {
-                clientResetAttempts++;
-                if (clientResetAttempts > RetryAttempts)
-                {
-                    Log($"Failed to connect. {RetryAttempts} retry attempts exceeded; giving up. (Click Reconnect to try again)");
-                    return;
-                }
-                Log($"Failed to connect. Attempting client reset to reinitialize ({clientResetAttempts}/{RetryAttempts})");
-                if (await Initialize())
-                {
-                    Log("Reinitialized!");
-                    clientResetAttempts = 0;
-                }
-                else return;
+                tryConnectAttempts = 0;
+                _nextConnectAttemptUtc = DateTime.UtcNow.AddSeconds(5);
+                Log("Failed to connect. Retrying in 5 seconds.");
+                SetupClient();
+                return;
+
             }
             else Log("Reconnected!");
         }
@@ -269,7 +278,7 @@ public class PlugManager
             {
                 if (!routineUpdate) rotateClockwise = !rotateClockwise;
                 try { plug.SendRotateCmd(currentPower, rotateClockwise); }
-                catch { }
+                catch (Exception ex) { Log($"Rotate command failed: {ex.Message}"); }
             }
         }
     }
@@ -290,10 +299,11 @@ public class PlugManager
     {
         if (level == currentPower) _duplicateUpdates++;
         else _duplicateUpdates = 0;
-        if (_duplicateUpdates >= 3) return;
+        //the duplicate gate keeps idle ticks off device dispatch, but must not starve the reconnect loop
+        if (_duplicateUpdates >= 3 && Client is { Connected: true }) return;
 
         currentPower = level.Clamp(0, 1);
-        Task.Factory.StartNew(() => UpdatePowerLevels(routineUpdate).FireAndForget(Log));
+        UpdatePowerLevels(routineUpdate).FireAndForget(Log);
     }
 
     public void SetRotationEnabled(bool enabled)
