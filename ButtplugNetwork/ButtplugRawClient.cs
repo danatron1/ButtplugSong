@@ -14,6 +14,7 @@ public class ButtplugRawClient
 {
     private ClientWebSocket _ws;
     private int _msgIdCounter;
+    private int _generation;
     private readonly ConcurrentDictionary<int, TaskCompletionSource<JToken>> _pending = new();
     private readonly Action<string> _log;
     private CancellationTokenSource _cts;
@@ -33,93 +34,131 @@ public class ButtplugRawClient
 
     public async Task ConnectAsync(string address, int port)
     {
+        //a retry can land here while the old socket is open - close it or the old loop reads the new socket too
+        if (_ws != null) CloseSocket();
+
         _ws = new ClientWebSocket();
         _cts = new CancellationTokenSource();
 
-        var uri = new Uri($"ws://{address}:{port}/buttplug");
-        await _ws.ConnectAsync(uri, _cts.Token);
+        await ConnectSocketAsync(address, port);
 
-        StartReceiveLoop();
+        _ = StartReceiveLoop();
 
         int id = NextId();
         var tcs = RegisterPending(id);
-        await SendAsync($"[{{\"RequestServerInfo\":{{\"Id\":{id},\"ClientName\":\"ButtplugSong\",\"MessageVersion\":3}}}}]");
+        Send(id, "RequestServerInfo", new JObject
+        {
+            ["ClientName"] = "ButtplugSong",
+            ["MessageVersion"] = 3,
+        });
 
         var timeoutTask = Task.Delay(5000);
         var result = await Task.WhenAny(tcs.Task, timeoutTask);
         if (result == timeoutTask)
+        {
+            //without this the half-open socket leaks on the next retry
+            CloseSocket();
             throw new TimeoutException("Handshake timeout");
+        }
     }
 
-    public void Disconnect()
+    //localhost can resolve to ::1 while intiface only listens on ipv4 - retry once on plain loopback
+    private async Task ConnectSocketAsync(string address, int port)
     {
-        try { _cts?.Cancel(); } catch { }
         try
         {
-            if (_ws != null && _ws.State == WebSocketState.Open)
-                _ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "", CancellationToken.None).Wait(1000);
+            await _ws.ConnectAsync(new Uri($"ws://{address}:{port}/buttplug"), _cts.Token);
         }
-        catch { }
+        catch (Exception) when (address.Equals("localhost", StringComparison.OrdinalIgnoreCase))
+        {
+            try { _ws.Dispose(); } catch { }
+            _ws = new ClientWebSocket();
+            await _ws.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/buttplug"), _cts.Token);
+        }
+    }
+
+    public void Disconnect() => CloseSocket();
+
+    //local teardown - callers that close on purpose report it themselves, ServerDisconnect is for drops
+    //we didn't ask for. The generation bump keeps any loop still on the old socket quiet.
+    private void CloseSocket()
+    {
+        _generation++;
+        var ws = _ws;
+        var cts = _cts;
         _ws = null;
         _cts = null;
+        try { cts?.Cancel(); } catch (Exception ex) { _log($"Cancel during disconnect failed: {ex.Message}"); }
+        //abort rather than CloseAsync().Wait() - waiting on the close handshake froze the main thread for up to a second per reconnect
+        try { ws?.Abort(); } catch (Exception ex) { _log($"Socket abort during disconnect failed: {ex.Message}"); }
+        try { ws?.Dispose(); } catch (Exception ex) { _log($"Socket dispose during disconnect failed: {ex.Message}"); }
         Devices.Clear();
         _pending.Clear();
     }
 
-    public void StartScanning()
-    {
-        int id = NextId();
-        _ = SendAsync($"[{{\"StartScanning\":{{\"Id\":{id}}}}}]");
-    }
+    public void StartScanning() => Send("StartScanning");
 
-    public void StopScanning()
-    {
-        int id = NextId();
-        _ = SendAsync($"[{{\"StopScanning\":{{\"Id\":{id}}}}}]");
-    }
+    public void StopScanning() => Send("StopScanning");
 
-    public void RequestDeviceList()
-    {
-        int id = NextId();
-        _ = SendAsync($"[{{\"RequestDeviceList\":{{\"Id\":{id}}}}}]");
-    }
+    public void RequestDeviceList() => Send("RequestDeviceList");
 
     public void SendScalar(uint deviceIndex, double value, string actuatorType, int actuatorIndex = 0)
-    {
-        int id = NextId();
-        string val = value.ToString("F4", System.Globalization.CultureInfo.InvariantCulture);
-        _ = SendAsync($"[{{\"ScalarCmd\":{{\"Id\":{id},\"DeviceIndex\":{deviceIndex},\"Scalars\":[{{\"Index\":{actuatorIndex},\"Scalar\":{val},\"ActuatorType\":\"{actuatorType}\"}}]}}}}]");
-    }
+        => SendScalarAll(deviceIndex, value, new[] { (actuatorIndex, actuatorType) });
 
     public void SendScalarAll(uint deviceIndex, double value, IEnumerable<(int index, string actuatorType)> actuators)
     {
-        int id = NextId();
-        string val = value.ToString("F4", System.Globalization.CultureInfo.InvariantCulture);
-        var scalars = actuators.Select(a => $"{{\"Index\":{a.index},\"Scalar\":{val},\"ActuatorType\":\"{a.actuatorType}\"}}");
-        string scalarsJson = string.Join(",", scalars);
-        if (string.IsNullOrEmpty(scalarsJson)) return;
-        _ = SendAsync($"[{{\"ScalarCmd\":{{\"Id\":{id},\"DeviceIndex\":{deviceIndex},\"Scalars\":[{scalarsJson}]}}}}]");
+        var scalars = new JArray(actuators.Select(a => new JObject
+        {
+            ["Index"] = a.index,
+            ["Scalar"] = value,
+            ["ActuatorType"] = a.actuatorType,
+        }));
+
+        if (scalars.Count == 0) return;
+
+        Send("ScalarCmd", new JObject
+        {
+            ["DeviceIndex"] = deviceIndex,
+            ["Scalars"] = scalars,
+        });
     }
 
     public void SendRotate(uint deviceIndex, double speed, bool clockwise, int actuatorIndex = 0)
-    {
-        int id = NextId();
-        string spd = speed.ToString("F4", System.Globalization.CultureInfo.InvariantCulture);
-        string cw = clockwise ? "true" : "false";
-        _ = SendAsync($"[{{\"RotateCmd\":{{\"Id\":{id},\"DeviceIndex\":{deviceIndex},\"Rotations\":[{{\"Index\":{actuatorIndex},\"Speed\":{spd},\"Clockwise\":{cw}}}]}}}}]");
-    }
+        => Send("RotateCmd", new JObject
+        {
+            ["DeviceIndex"] = deviceIndex,
+            ["Rotations"] = new JArray(new JObject
+            {
+                ["Index"] = actuatorIndex,
+                ["Speed"] = speed,
+                ["Clockwise"] = clockwise,
+            }),
+        });
 
     public void SendLinear(uint deviceIndex, uint durationMs, double position, int actuatorIndex = 0)
-    {
-        int id = NextId();
-        string pos = position.ToString("F4", System.Globalization.CultureInfo.InvariantCulture);
-        _ = SendAsync($"[{{\"LinearCmd\":{{\"Id\":{id},\"DeviceIndex\":{deviceIndex},\"Vectors\":[{{\"Index\":{actuatorIndex},\"Duration\":{durationMs},\"Position\":{pos}}}]}}}}]");
-    }
+        => Send("LinearCmd", new JObject
+        {
+            ["DeviceIndex"] = deviceIndex,
+            ["Vectors"] = new JArray(new JObject
+            {
+                ["Index"] = actuatorIndex,
+                ["Duration"] = durationMs,
+                ["Position"] = position,
+            }),
+        });
 
-    public void SendStop(uint deviceIndex)
+    public void SendStop(uint deviceIndex) => Send("StopDeviceCmd", new JObject { ["DeviceIndex"] = deviceIndex });
+
+    //every message is a JSON array holding one object keyed by the command name, plus an Id the server echoes back
+    private void Send(string command, JObject? fields = null) => Send(NextId(), command, fields);
+
+    //request/reply commands use this so the pending response is registered before the packet leaves
+    private void Send(int id, string command, JObject? fields = null)
     {
-        int id = NextId();
-        _ = SendAsync($"[{{\"StopDeviceCmd\":{{\"Id\":{id},\"DeviceIndex\":{deviceIndex}}}}}]");
+        fields ??= new JObject();
+        fields["Id"] = id;
+        var message = new JArray { new JObject { [command] = fields } };
+        _ = SendAsync(message.ToString(Newtonsoft.Json.Formatting.None));
     }
 
     public Task<double?> ReadBatteryAsync(uint deviceIndex)
@@ -127,52 +166,71 @@ public class ButtplugRawClient
         int id = NextId();
         var tcs = RegisterPending(id);
 
-        _ = SendAsync($"[{{\"SensorReadCmd\":{{\"Id\":{id},\"DeviceIndex\":{deviceIndex},\"SensorIndex\":0,\"SensorType\":\"Battery\"}}}}]");
+        Send(id, "SensorReadCmd", new JObject
+        {
+            ["DeviceIndex"] = deviceIndex,
+            ["SensorIndex"] = 0,
+            ["SensorType"] = "Battery",
+        });
 
         Task.Delay(3000).ContinueWith(_ =>
         {
-            TaskCompletionSource<JToken> ignored;
-            _pending.TryRemove(id, out ignored);
-            tcs.TrySetResult(null);
+            _pending.TryRemove(id, out TaskCompletionSource<JToken>? _);
+            tcs.TrySetResult(null!);
         });
 
         return tcs.Task.ContinueWith(t =>
         {
-            if (t.IsFaulted || t.Result == null) return (double?)null;
+            if (t.IsFaulted)
+            {
+                _log($"Battery read for device {deviceIndex} faulted: {t.Exception?.GetBaseException().Message}");
+                return (double?)null;
+            }
+            if (t.Result == null)
+            {
+                _log($"Battery read for device {deviceIndex} timed out (no SensorReading reply within 3s)");
+                return (double?)null;
+            }
             try
             {
+                _log($"Battery raw response for device {deviceIndex}: {t.Result.ToString(Newtonsoft.Json.Formatting.None)}");
                 var data = t.Result["Data"];
-                if (data != null && data.HasValues)
-                {
-                    var first = data[0];
-                    double val;
-                    if (first.Type == JTokenType.Array)
-                        val = first[0].Value<double>();
-                    else
-                        val = first.Value<double>();
-
-                    if (val <= 1.0) val *= 100.0;
-                    _log($"Battery read: {val}%");
-                    return (double?)val;
-                }
+                if (data == null) { _log("Battery: no 'Data' field in response"); return (double?)null; }
+                if (!data.HasValues) { _log("Battery: 'Data' field empty"); return (double?)null; }
+                var first = data[0];
+                if (first == null) { _log("Battery: 'Data' entry was null"); return (double?)null; }
+                //servers return either [n] or [[n]]; some send 0..1 floats, others 0..100 ints.
+                var sample = first.Type == JTokenType.Array ? first[0] : first;
+                if (sample == null) { _log("Battery: 'Data' array was empty"); return (double?)null; }
+                double val = sample.Value<double>();
+                if (val <= 1.0) val *= 100.0;
+                _log($"Battery read: {val}%");
+                return (double?)val;
             }
-            catch (Exception ex) { _log($"Battery parse error: {ex.Message}"); }
+            catch (Exception ex) { _log($"Battery parse error: {ex.Message} — raw: {t.Result}"); }
             return (double?)null;
         });
     }
 
-    private async void StartReceiveLoop()
+    //task, not async void - exceptions here should reach the log instead of killing the game
+    private async Task StartReceiveLoop()
     {
+        //hold the socket this loop belongs to; reconnects replace _ws
+        var ws = _ws;
+        var cts = _cts;
+        int generation = _generation;
+        if (ws == null || cts == null) return;
+
         var buffer = new byte[8192];
         var messageBuffer = new StringBuilder();
         try
         {
-            while (_ws != null && _ws.State == WebSocketState.Open && _cts != null && !_cts.IsCancellationRequested)
+            while (ws.State == WebSocketState.Open && !cts.IsCancellationRequested)
             {
                 WebSocketReceiveResult result;
                 try
                 {
-                    result = await _ws.ReceiveAsync(new ArraySegment<byte>(buffer), _cts.Token);
+                    result = await ws.ReceiveAsync(new ArraySegment<byte>(buffer), cts.Token);
                 }
                 catch (OperationCanceledException) { break; }
                 catch (Exception ex)
@@ -199,8 +257,13 @@ public class ButtplugRawClient
             _log($"Receive loop ended: {ex.Message}");
         }
 
-        Devices.Clear();
-        ServerDisconnect?.Invoke();
+        // Report only a drop we did not ask for. A deliberate CloseSocket bumps the generation, and a
+        // replacement socket bumps it too, so stale loops do not clear the new connection's devices.
+        if (generation == _generation)
+        {
+            Devices.Clear();
+            ServerDisconnect?.Invoke();
+        }
     }
 
     private async Task SendAsync(string msg)
@@ -233,7 +296,7 @@ public class ButtplugRawClient
             if (prop == null) continue;
 
             string msgType = prop.Name;
-            JObject body = prop.Value as JObject;
+            JObject? body = prop.Value as JObject;
             if (body == null) continue;
 
             int msgId = body.Value<int?>("Id") ?? -1;
@@ -282,9 +345,12 @@ public class ButtplugRawClient
     {
         var device = ParseDevice(body);
         if (device == null) return;
+        // Suppress the event when this index is already known — server sometimes re-announces
+        // (e.g. a DeviceList reply landing after a DeviceAdded notification for the same device).
+        bool alreadyKnown = Devices.Any(d => d.Index == device.Index);
         Devices.RemoveAll(d => d.Index == device.Index);
         Devices.Add(device);
-        DeviceAdded?.Invoke(device);
+        if (!alreadyKnown) DeviceAdded?.Invoke(device);
     }
 
     private void HandleDeviceRemoved(JObject body)
@@ -308,9 +374,10 @@ public class ButtplugRawClient
         {
             var device = ParseDevice(devObj);
             if (device == null) continue;
+            bool alreadyKnown = Devices.Any(d => d.Index == device.Index);
             Devices.RemoveAll(d => d.Index == device.Index);
             Devices.Add(device);
-            DeviceAdded?.Invoke(device);
+            if (!alreadyKnown) DeviceAdded?.Invoke(device);
         }
     }
 
@@ -372,7 +439,7 @@ public class ButtplugRawClient
         }
     }
 
-    private bool HasBatteryCapability(JObject msgs)
+    private bool HasBatteryCapability(JObject? msgs)
     {
         if (msgs == null) return false;
         var sensorRead = msgs["SensorReadCmd"];
@@ -380,19 +447,20 @@ public class ButtplugRawClient
         var arr = sensorRead as JArray;
         if (arr != null)
         {
-            foreach (JObject sensor in arr)
+            foreach (JObject? sensor in arr)
             {
-                string sType = sensor.Value<string>("SensorType");
+                if (sensor == null) continue;
+                string? sType = sensor.Value<string>("SensorType");
                 if (sType == "Battery") return true;
             }
         }
         return false;
     }
 
-    private void ResolvePending(int msgId, JToken body)
+    private void ResolvePending(int msgId, JToken? body)
     {
         if (msgId >= 0 && _pending.TryRemove(msgId, out var tcs))
-            tcs.TrySetResult(body);
+            tcs.TrySetResult(body!);
     }
 
     private int NextId() => Interlocked.Increment(ref _msgIdCounter);
