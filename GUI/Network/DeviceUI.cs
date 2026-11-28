@@ -19,7 +19,6 @@ internal class DeviceUI : GUISection
     private readonly Button _testButton;
 
     private readonly List<string> batteryColourStyles = ["red-text", "orange-text", "yellow-text", "grellow-text", "green-text"];
-    private int workingBatterySensor = 5;
     private float timeSinceLastBatteryUpdate = 55;
 
     public DeviceUI(ButtplugDevice device, NetworkSettings parent) : base("Device")
@@ -86,26 +85,34 @@ internal class DeviceUI : GUISection
         timeSinceLastBatteryUpdate += realTime;
         if (timeSinceLastBatteryUpdate > 60)
         {
-            timeSinceLastBatteryUpdate -= 60;
-            Task.Run(UpdateBatteryDisplay);
+            timeSinceLastBatteryUpdate = 0;
+            //awaiting comes back on the main thread, so the label writes are safe - a pool thread is not
+            _ = UpdateBatteryDisplay();
         }
     }
     private async Task UpdateBatteryDisplay()
     {
-        if (workingBatterySensor <= 0) return;
-        workingBatterySensor -= 1;
-        if (await DeviceInfo.TryRefreshBattery() && DeviceInfo.Battery.HasValue)
+        if (_batteryLabel == null) return;
+        if (!DeviceInfo.Device.HasBattery) return;
+
+        try
         {
-            workingBatterySensor = 10;
-            _batteryLabel.text = $"Battery: {DeviceInfo.Battery:0}%";
-            SetBatteryColour(DeviceInfo.Battery.Value);
+            if (await DeviceInfo.TryRefreshBattery() && DeviceInfo.Battery.HasValue)
+            {
+                _batteryLabel.text = $"Battery: {DeviceInfo.Battery:0}%";
+                SetBatteryColour(DeviceInfo.Battery.Value);
+                return;
+            }
         }
-        else
+        catch (System.Exception e)
         {
-            _batteryLabel.text = "Battery unknown";
-            SetBatteryColour(0);
-            timeSinceLastBatteryUpdate = 50; //retry again in 10 seconds
+            Log($"Battery refresh failed: {e.Message}");
         }
+
+        //retry in 10s instead of giving up permanently after five reads
+        _batteryLabel.text = "Battery unknown";
+        SetBatteryColour(0);
+        timeSinceLastBatteryUpdate = 50;
         void SetBatteryColour(double battery)
         {
             foreach (string style in batteryColourStyles) _batteryLabel.RemoveFromClassList(style);
