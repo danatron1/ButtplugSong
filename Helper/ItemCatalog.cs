@@ -1,0 +1,77 @@
+namespace ButtplugSong.Helper;
+
+/// <summary>
+/// Item names the pickups vibe source has no hand-tuned entry for, taken from
+/// ItemChanger.Silksong's <c>RawData/BaseItemList</c> so both use the same internal names.
+/// These are the enemy journal records; everything else in that list already has a row in
+/// BuzzOnPickups. Regenerate from the item list if it grows.
+/// </summary>
+internal static class ItemCatalog
+{
+    internal static readonly string[] JournalEntries =
+    [
+        "Abyss Crawler", "Abyss Crawler Large", "Abyss Mass", "Arborium Keeper",
+        "Aspid Collector", "Bell Fly", "Bell Goomba", "Black Thread Core",
+        "Blade Spider", "Blade Spider Hang", "Bloat Roach", "Bloom Puncher",
+        "Bloom Shooter", "Blue Assistant", "Bone Beast", "Bone Circler",
+        "Bone Circler Vicious", "Bone Crawler", "Bone Flyer", "Bone Flyer Giant",
+        "Bone Goomba", "Bone Goomba Bounce Fly", "Bone Goomba Large", "Bone Hopper",
+        "Bone Hopper Giant", "Bone Hunter", "Bone Hunter Buzzer", "Bone Hunter Chief",
+        "Bone Hunter Child", "Bone Hunter Fly", "Bone Hunter Throw", "Bone Hunter Tiny",
+        "Bone Hunter Trapper", "Bone Roller", "Bone Spitter", "Bone Thumper",
+        "Bone Worm", "Bone Worm BlueBlood", "Bone Worm BlueTurret", "Centipede Trap",
+        "Citadel Bat", "Citadel Bat Large", "Clockwork Dancer", "Clover Dancer",
+        "Cloverstag", "Cloverstag White", "Conductor Boss", "Coral Big Jellyfish",
+        "Coral Brawler", "Coral Bubble Brute", "Coral Conch Driller", "Coral Conch Driller Giant",
+        "Coral Conch Shooter", "Coral Conch Shooter Heavy", "Coral Conch Stabber", "Coral Flyer",
+        "Coral Flyer Throw", "Coral Goomba Large", "Coral Goombas", "Coral Hunter",
+        "Coral Judge", "Coral Judge Child", "Coral King", "Coral Spike Goomba",
+        "Coral Swimmer Fat", "Coral Swimmer Small", "Coral Warrior", "Coral Warrior Grey",
+        "Courier Supplies Generic", "Crawfather", "Crow", "Crow Feathers",
+        "Crowman", "Crowman Dagger", "Crowman Dagger Juror", "Crowman Juror",
+        "Crowman Juror Tiny", "Crustnut", "Crypt Worm", "Crystal Drifter",
+        "Crystal Drifter Giant", "Dock Bomber", "Dock Charger", "Dock Flyer",
+        "Dock Guard Thrower", "Dock Worker", "Dragonfly Large", "Dustroach",
+        "Dustroach Pollywog", "Farmer Catcher", "Farmer Centipede", "Farmer Scissors",
+        "Farmer Wisp", "Fields Flock Flyers", "Fields Flyer", "Fields Goomba",
+        "First Weaver", "Flower Drifter", "Flower Queen", "Garmond",
+        "Garmond_Zaza", "Giant Centipede", "Giant Flea", "Gloom Beast",
+        "Gloomfly", "Gnat Giant", "Grass Goomba", "Grasshopper Child",
+        "Grasshopper Fly", "Grasshopper Slasher", "Hornet Dragonfly", "Hunter Queen",
+        "Lace", "Last Judge", "Lifeblood", "Lifeblood Fly",
+        "Lightbearer", "Lilypad Fly", "Lilypad Trap", "Lost Lace",
+        "Maggots", "Magnetite", "Mite", "Mite Heavy",
+        "Mitefly", "MossBone Crawler", "MossBone Crawler Fat", "MossBone Fly",
+        "Mossbone Mother", "Pale Oil", "Peaks Drifter", "Phantom",
+        "Pilgrim 01", "Pilgrim 01 Song", "Pilgrim 02", "Pilgrim 02 Song",
+        "Pilgrim 03", "Pilgrim 03 Song", "Pilgrim 03 Understore", "Pilgrim 04",
+        "Pilgrim 04 Song", "Pilgrim 05", "Pilgrim Bell Thrower", "Pilgrim Bellthrower Fly",
+        "Pilgrim Fisher", "Pilgrim Fly", "Pilgrim Hiker", "Pilgrim Moss Spitter",
+        "Pilgrim Staff Understore", "Pilgrim StaffWielder", "Pilgrim Stomper Song", "Pinstress Boss",
+        "Poke Swimmer", "Pond Skater", "Rhino", "Roachfeeder Short",
+        "Roachfeeder Tall", "Roachkeeper", "Roachkeeper Chef", "Roachkeeper Chef Tiny",
+        "Rock Roller", "Roof Crab", "Rosary Big", "Rosary Mid",
+        "Rosary Pilgrim", "Rosary Small", "Rosary Thief", "Sand Centipede",
+        "Scholar", "Scrollkeeper", "Seth", "Shakra",
+        "Shell Fossil Mimic", "Shell Shard", "Shellwood Gnat", "Shellwood Wasp",
+        "Shield Dock Worker", "Silk", "Silk Boss", "Skull King",
+        "Slab Fly Broodmother", "Slab Fly Large", "Slab Fly Mid", "Slab Fly Small",
+        "Slab Fly Small Fresh", "Slab Prisoner Fly New", "Slab Prisoner Leaper New", "Small Crab",
+        "Smeltstone", "Song Administrator", "Song Automaton 01", "Song Automaton 02",
+        "Song Automaton Ball", "Song Automaton Fly", "Song Automaton Fly Spike", "Song Automaton Goomba",
+        "Song Automaton Shield", "Song Creeper", "Song Golem", "Song Handmaiden",
+        "Song Heavy Sentry", "Song Knight", "Song Pilgrim 01", "Song Pilgrim 02",
+        "Song Pilgrim 03", "Song Pilgrim Maestro", "Song Reed", "Song Reed Grand",
+        "Song Scholar Acolyte", "Song Threaded Husk", "Song Threaded Husk Spin", "Spike Lazy Flyer",
+        "Spike Swimmer", "Spine Floater", "Spinner Boss", "Splinter Queen",
+        "Stick Insect", "Stick Insect Charger", "Stick Insect Flyer", "Surface Scuttler",
+        "Swamp Barnacle", "Swamp Drifter", "Swamp Ductsucker", "Swamp Goomba",
+        "Swamp Mosquito", "Swamp Mosquito Skinny", "Swamp Muckman", "Swamp Muckman Tall",
+        "Swamp Shaman", "Tar Slug", "Tar Slug Huge", "Tormented Trobbio",
+        "Trobbio", "Understore Automaton", "Understore Automaton EX", "Understore Heavy",
+        "Understore Mite Giant", "Understore Poker", "Understore Small", "Understore Thrower",
+        "Vampire Gnat", "Void Tendrils", "Voltstone", "Weaver Servitor",
+        "Weaver Servitor Large", "White Palace Fly", "Wisp", "Wisp Pyre Effigy",
+        "Wraith", "Zap Core Enemy",
+    ];
+}

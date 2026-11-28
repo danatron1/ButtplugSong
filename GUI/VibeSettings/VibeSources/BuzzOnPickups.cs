@@ -11,6 +11,7 @@ internal class BuzzOnPickups : VibeSourceWithPunctuate
     public bool ScaleWithWeighting { get => _scaleWithWeighting.value; set => _scaleWithWeighting.value = value; }
 
     private readonly Dictionary<string, WeightedEvent> KnownItems = new();
+    private WeightedEvent _anythingElse = null!;
     protected override string _punctuateReminderDescription => "collecting an item";
 
     public BuzzOnPickups() : base("Pickups", false, 50, 5, true)
@@ -192,6 +193,11 @@ internal class BuzzOnPickups : VibeSourceWithPunctuate
 
         #endregion
 
+        //journal entries have no row above - names taken from ItemChanger's list; anything still
+        //unknown uses the row below. Both are minor, frequent items, so they sit in the quiet band.
+        WeightedEvent journalEntries = CreateUI("JournalEntries", 0.2f, true, true, "Other Items");
+        foreach (string entry in ItemCatalog.JournalEntries) KnownItems.TryAdd(entry, journalEntries);
+        _anythingElse = CreateUI("UnlistedItems", 0.5f, true, true);
 
         WeightedEvent CreateUI(string identifier, float defaultWeight, bool defaultOn, bool gapBelow = false, string? categoryLabel = null)
         {
@@ -211,6 +217,7 @@ internal class BuzzOnPickups : VibeSourceWithPunctuate
         {
             item.Load(preset);
         }
+        _anythingElse.Load(preset);
     }
     private void OnSetInt(string intName, int value)
     {
@@ -235,7 +242,9 @@ internal class BuzzOnPickups : VibeSourceWithPunctuate
     private void TryActivate(string name)
     {
         if (!Enabled) return;
+        //unrecognised items buzz rather than being dropped
         if (KnownItems.TryGetValue(name, out WeightedEvent weightedEvent)) Activate(weightedEvent);
+        else Activate(_anythingElse);
     }
     private void Activate(WeightedEvent weightedEvent)
     {

@@ -24,6 +24,14 @@ You will need:
 3. On Intiface Central, turn on the server, scan for devices, and ensure your toy is listed. If you're using your phone as a bluetooth relay, follow the relaying instructions linked in the Requirements section.
 4. Launch the game through the mod manager. If all is good, the mod will display UI in the upper right, and your toy will be listed under the Network tab.
 
+## Pickups coverage
+
+**Buzz On Pickups** covers every item, not just a hand-picked list. Enemy journal entries (about 250 of
+them) use the internal names from [ItemChanger.Silksong](https://github.com/homothetyhk/ItemChanger.Silksong)'s
+item list, and anything else with no row of its own still buzzes through the **Unlisted Items** row instead
+of being ignored. That means an item buzzes the moment it is granted, whether it came from a randomizer or from
+normal play.
+
 ## Debugging
 
 * Ensure the mod, and Silksong, are up to date.
