@@ -21,6 +21,7 @@ internal class DeviceUI : GUISection
     private readonly List<string> batteryColourStyles = ["red-text", "orange-text", "yellow-text", "grellow-text", "green-text"];
     private int workingBatterySensor = 5;
     private float timeSinceLastBatteryUpdate = 55;
+    private bool _unloaded = false;
 
     public DeviceUI(ButtplugDevice device, NetworkSettings parent) : base("Device")
     {
@@ -86,15 +87,24 @@ internal class DeviceUI : GUISection
         timeSinceLastBatteryUpdate += realTime;
         if (timeSinceLastBatteryUpdate > 60)
         {
-            timeSinceLastBatteryUpdate -= 60;
-            Task.Run(UpdateBatteryDisplay);
+            timeSinceLastBatteryUpdate = 0;
+            UpdateBatteryDisplay().FireAndForget(Log);
         }
     }
     private async Task UpdateBatteryDisplay()
     {
-        if (workingBatterySensor <= 0) return;
+        if (_unloaded || _batteryLabel == null || workingBatterySensor <= 0) return;
+        if (!DeviceInfo.Device.HasBattery)
+        {
+            _batteryLabel.text = "Battery unknown";
+            SetBatteryColour(0);
+            workingBatterySensor = 0;
+            return;
+        }
         workingBatterySensor -= 1;
-        if (await DeviceInfo.TryRefreshBattery() && DeviceInfo.Battery.HasValue)
+        bool refreshed = await DeviceInfo.TryRefreshBattery();
+        if (_unloaded) return;
+        if (refreshed && DeviceInfo.Battery.HasValue)
         {
             workingBatterySensor = 10;
             _batteryLabel.text = $"Battery: {DeviceInfo.Battery:0}%";
@@ -123,6 +133,7 @@ internal class DeviceUI : GUISection
 
     internal void Unload()
     {
+        _unloaded = true;
         DeviceInfo.Unload();
         root.parent.Remove(root);
     }
