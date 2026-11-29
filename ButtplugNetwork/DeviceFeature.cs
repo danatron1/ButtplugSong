@@ -57,19 +57,6 @@ public class DeviceFeature
         IsEnabled = false;
     }
 
-    internal static readonly string[] AllCommandKeys =
-    [
-        "VibrateCmd",
-        "RotateCmd",
-        "OscillateCmd",
-        "ConstrictionCmd",
-        "SprayCmd",
-        "TemperatureCmd",
-        "LedCmd",
-        "LinearCmd",
-        "ShockCmd"
-    ];
-
     internal static FeatureType CommandKeyToType(string key)
     {
         return key switch
