@@ -1,8 +1,10 @@
 using ButtplugSong.GUI.VibeSettings.Presets;
 using ButtplugSong.Helper;
 using ButtplugSong.Network;
+using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using UnityEngine.UIElements;
 
 namespace ButtplugSong.GUI.Network;
@@ -59,9 +61,11 @@ internal class NetworkSettings : GUISection, IPresetLoadable
     protected readonly Label _debuggingHelpLabel;
 
     private Dictionary<ButtplugDevice, DeviceUI> Devices = new();
+    private readonly SynchronizationContext? _uiContext;
     public NetworkSettings() : base("Network")
     {
         instance = this;
+        _uiContext = SynchronizationContext.Current;
 
         _reconnectButton = Get<Button>("ReconnectButton");
         _serverAddress = Get<TextField>("ServerAddress");
@@ -92,20 +96,28 @@ internal class NetworkSettings : GUISection, IPresetLoadable
     {
         foreach (var device in Devices.Values.ToArray()) device.Update(realTime);
     }
-    public void AddDevice(ButtplugDevice device)
+    private void RunOnUIThread(Action action)
+    {
+        if (_uiContext != null) _uiContext.Post(_ => action(), null);
+        else action();
+    }
+    public void AddDevice(ButtplugDevice device) => RunOnUIThread(() => AddDeviceOnUI(device));
+    private void AddDeviceOnUI(ButtplugDevice device)
     {
         if (device is null || Devices.ContainsKey(device)) return;
         Devices[device] = new DeviceUI(device, this);
         _debuggingHelpLabel.AddToClassList("hide");
     }
-    public void RemoveDevice(ButtplugDevice device)
+    public void RemoveDevice(ButtplugDevice device) => RunOnUIThread(() => RemoveDeviceOnUI(device));
+    private void RemoveDeviceOnUI(ButtplugDevice device)
     {
         if (device is null || !Devices.TryGetValue(device, out DeviceUI? deviceUI)) return;
         deviceUI.Unload();
         Devices.Remove(device);
         if (Devices.Count == 0) _debuggingHelpLabel.RemoveFromClassList("hide");
     }
-    public void RemoveAllDevices()
+    public void RemoveAllDevices() => RunOnUIThread(RemoveAllDevicesOnUI);
+    private void RemoveAllDevicesOnUI()
     {
         foreach (var device in Devices.Values) device.Unload();
         Devices.Clear();
