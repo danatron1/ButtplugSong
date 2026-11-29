@@ -11,8 +11,8 @@ enum WaveType
     SineBig,
     Square,
     PulseWidth,
-    Triangle,
-    InverseTriangle,
+    Sawtooth,
+    InverseSawtooth,
     Bounce,
     ZigZag,
 }
@@ -227,8 +227,8 @@ internal class VibeLogic
             WaveType.SineBig => Mathf.Sin(period * Mathf.PI * 2) * 0.8f * power + (0.8f * power),
             WaveType.Square => (period % 1f) > 0.5f ? 0f : power,
             WaveType.PulseWidth => (period % 1f) > power ? 0f : 1f,
-            WaveType.Triangle => period % 1f * power,
-            WaveType.InverseTriangle => power * (1 - (period % 1f)),
+            WaveType.Sawtooth => period % 1f * power,
+            WaveType.InverseSawtooth => power * (1 - (period % 1f)),
             WaveType.Bounce => period % 1 * (1 - (period % 1)) * power * 4,
             WaveType.ZigZag => Mathf.Max(period % 1, 1 - (period % 1)) * power + (power / 4),
             _ => power
