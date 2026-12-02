@@ -6,7 +6,7 @@ namespace ButtplugSong.GUI.Network;
 
 internal class FeatureUI : GUISection
 {
-    protected readonly Toggle featureToggle;
+    protected readonly Toggle? featureToggle;
     protected DeviceUI parent;
     protected bool FeatureHidden;
 
@@ -15,14 +15,15 @@ internal class FeatureUI : GUISection
         parent = deviceUI;
 
         featureToggle = localRoot.Q<Toggle>($"{Identifier}Feature");
-        FeatureHidden = featureToggle == null || !feature.IsSupported || !DeviceFeature.Implemented.Contains(featureType);
 
-        if (FeatureHidden)
+        if (featureToggle == null || !feature.IsSupported || !DeviceFeature.Implemented.Contains(featureType))
         {
+            FeatureHidden = true;
             feature.IsEnabled = false;
             featureToggle?.AddToClassList("hide");
             return;
         }
+        FeatureHidden = false;
 
         Label stepCount = localRoot.Q<Label>($"{Identifier}StepCount");
         if (!feature.StepCount.HasValue) stepCount?.AddToClassList("hide");
@@ -38,7 +39,7 @@ internal class FeatureUI : GUISection
 }
 internal class RotateFeatureUI : FeatureUI
 {
-    protected readonly DropdownField dropdown;
+    protected readonly DropdownField? dropdown;
     public RotateFeatureUI(DeviceUI deviceUI, VisualElement localRoot, DeviceFeature feature) : base(deviceUI, localRoot, FeatureType.Rotate, feature)
     {
         dropdown = localRoot.Q<DropdownField>("RotateFeatureDirection");
@@ -47,6 +48,7 @@ internal class RotateFeatureUI : FeatureUI
             dropdown?.AddToClassList("hide");
             return;
         }
+        if (dropdown == null || featureToggle == null) return;
         dropdown.DependsOn(parent._enabled, featureToggle).RegisterValueChangedCallback(DropdownChanged);
     }
     private void DropdownChanged(ChangeEvent<string> evt)
@@ -57,7 +59,7 @@ internal class RotateFeatureUI : FeatureUI
 }
 internal class TemperatureFeatureUI : FeatureUI
 {
-    protected readonly FloatField neutralTemp;
+    protected readonly FloatField? neutralTemp;
     public TemperatureFeatureUI(DeviceUI deviceUI, VisualElement localRoot, DeviceFeature feature) : base(deviceUI, localRoot, FeatureType.Temperature, feature)
     {
         neutralTemp = localRoot.Q<FloatField>("TemperatureFeatureNeutral");
@@ -66,6 +68,7 @@ internal class TemperatureFeatureUI : FeatureUI
             neutralTemp?.AddToClassList("hide");
             return;
         }
+        if (neutralTemp == null || featureToggle == null) return;
         neutralTemp.DependsOn(parent._enabled, featureToggle).SetupValueClamping(0, 100).RegisterValueChangedCallback(NeutralTempChanged);
     }
 
@@ -76,7 +79,7 @@ internal class TemperatureFeatureUI : FeatureUI
 }
 internal class PositionFeatureUI : FeatureUI
 {
-    protected readonly FloatField moveDuration;
+    protected readonly FloatField? moveDuration;
     public PositionFeatureUI(DeviceUI deviceUI, VisualElement localRoot, DeviceFeature feature) : base(deviceUI, localRoot, FeatureType.Position, feature)
     {
         moveDuration = localRoot.Q<FloatField>("PositionFeatureDuration");
@@ -85,6 +88,7 @@ internal class PositionFeatureUI : FeatureUI
             moveDuration?.AddToClassList("hide");
             return;
         }
+        if (moveDuration == null || featureToggle == null) return;
         moveDuration.DependsOn(parent._enabled, featureToggle).SetupValueClamping(0.05f, 60).RegisterValueChangedCallback(PositionMoveDurationChanged);
     }
     private void PositionMoveDurationChanged(ChangeEvent<float> evt)

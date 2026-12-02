@@ -166,6 +166,7 @@ public class PlugManager
     {
         Log($"Device Connected: {device.Name}");
         Status = PlugManagerStatus.DeviceConnected;
+        _duplicateUpdates = 0; //prompt the new device to resume vibing at current power level
         DeviceConnected?.Invoke(device);
     }
 
