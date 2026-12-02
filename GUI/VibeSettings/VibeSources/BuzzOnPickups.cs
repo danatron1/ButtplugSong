@@ -1,6 +1,7 @@
 using ButtplugSong.GUI.VibeSettings.Presets;
 using ButtplugSong.Helper;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine.UIElements;
 
 namespace ButtplugSong.GUI.VibeSettings.VibeSources;
@@ -11,6 +12,7 @@ internal class BuzzOnPickups : VibeSourceWithPunctuate
     public bool ScaleWithWeighting { get => _scaleWithWeighting.value; set => _scaleWithWeighting.value = value; }
 
     private readonly Dictionary<string, WeightedEvent> KnownItems = new();
+    private readonly WeightedEvent _unlistedItems;
     protected override string _punctuateReminderDescription => "collecting an item";
 
     public BuzzOnPickups() : base("Pickups", false, 50, 5, true)
@@ -148,9 +150,11 @@ internal class BuzzOnPickups : VibeSourceWithPunctuate
             "Crawbell", "Farsight", "Materium",
             "BelltownFurnishingDesk", "BelltownFurnishingFairyLights",
             "BelltownFurnishingGramaphone", "BelltownFurnishingSpa");
-        MapCategory(CreateUI("MateriumEntries", 0.3f, true, true),
+        WeightedEvent materiumEntries = CreateUI("MateriumEntries", 0.3f, true, true);
+        MapCategory(materiumEntries,
             "Materium-Flintstone", "Materium-Magnetite", "Materium-Voltridian",
             "Journal_Entry-Void_Tendrils");
+        foreach (string entry in ItemCatalog.MateriumEntries) KnownItems.TryAdd(entry, materiumEntries);
 
         #endregion
 
@@ -192,6 +196,10 @@ internal class BuzzOnPickups : VibeSourceWithPunctuate
 
         #endregion
 
+        WeightedEvent journalEntries = CreateUI("JournalEntries", 0.2f, true, categoryLabel: "Other Items");
+        foreach (string entry in ItemCatalog.JournalEntries) KnownItems.TryAdd(entry, journalEntries);
+        _unlistedItems = CreateUI("UnlistedItems", 0.5f, true, true);
+
 
         WeightedEvent CreateUI(string identifier, float defaultWeight, bool defaultOn, bool gapBelow = false, string? categoryLabel = null)
         {
@@ -207,10 +215,11 @@ internal class BuzzOnPickups : VibeSourceWithPunctuate
     {
         base.SetToPreset(preset);
         _scaleWithWeighting.Load(preset);
-        foreach (var item in KnownItems.Values)
+        foreach (var item in KnownItems.Values.Distinct())
         {
             item.Load(preset);
         }
+        _unlistedItems.Load(preset);
     }
     private void OnSetInt(string intName, int value)
     {
@@ -225,17 +234,18 @@ internal class BuzzOnPickups : VibeSourceWithPunctuate
     private void ItemPickup(SavedItem item)
     {
         //Log($"GOT ITEM: {item.GetType().Name} - {item.name} (unique: {item.IsUnique})");
-        TryActivate(item.name);
+        TryActivate(item.name, fallbackToUnlisted: true);
     }
     private void ToolUnlock(ToolItem tool)
     {
         //Log($"GOT TOOL: {tool.GetType().Name} - {tool.name}");
-        TryActivate(tool.name);
+        TryActivate(tool.name, fallbackToUnlisted: true);
     }
-    private void TryActivate(string name)
+    private void TryActivate(string name, bool fallbackToUnlisted = false)
     {
-        if (!Enabled) return;
+        if (!Enabled || string.IsNullOrEmpty(name)) return;
         if (KnownItems.TryGetValue(name, out WeightedEvent weightedEvent)) Activate(weightedEvent);
+        else if (fallbackToUnlisted) Activate(_unlistedItems);
     }
     private void Activate(WeightedEvent weightedEvent)
     {
