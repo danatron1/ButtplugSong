@@ -198,6 +198,8 @@ internal class BuzzOnPickups : VibeSourceWithPunctuate
 
         #endregion
 
+        //poll the rows that are real PD fields, for writes that skip every hook
+        PlayerDataPoller.EnsureExists().Track(KnownItems.Keys);
 
         WeightedEvent CreateUI(string identifier, float defaultWeight, bool defaultOn, bool gapBelow = false, string? categoryLabel = null)
         {

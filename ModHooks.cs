@@ -100,6 +100,8 @@ internal static class ModHooks
     {
         OnSetIntHook?.Invoke(intName, value);
     }
+    internal static void RaiseSetBool(string name, bool value) => OnSetBoolHook?.Invoke(name, value);
+    internal static void RaiseSetInt(string name, int value) => OnSetIntHook?.Invoke(name, value);
 
     //Controller rumble
     public static event Action<string?>? OnRumbleHook;
