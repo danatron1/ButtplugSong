@@ -11,6 +11,7 @@ internal class BuzzOnPickups : VibeSourceWithPunctuate
     public bool ScaleWithWeighting { get => _scaleWithWeighting.value; set => _scaleWithWeighting.value = value; }
 
     private readonly Dictionary<string, WeightedEvent> KnownItems = new();
+    private readonly Dictionary<string, object> _lastValues = new();
     private string _lastPickupName = "";
     private float _lastPickupTime;
     protected override string _punctuateReminderDescription => "collecting an item";
@@ -220,12 +221,16 @@ internal class BuzzOnPickups : VibeSourceWithPunctuate
     private void OnSetInt(string intName, int value)
     {
         //Log($"[DIAG] SetInt: {intName} = {value}{(KnownItems.ContainsKey(intName) ? " *** MATCH ***" : "")}");
+        if (_lastValues.TryGetValue(intName, out var prev) && prev is int prevInt && value <= prevInt) return;
+        _lastValues[intName] = value;
         TryActivate(intName);
     }
     private void OnSetBool(string boolName, bool value)
     {
         //if (value) Log($"[DIAG] SetBool: {boolName} = true{(KnownItems.ContainsKey(boolName) ? " *** MATCH ***" : "")}");
-        if (value) TryActivate(boolName);
+        if (!value) return;
+        if (_lastValues.TryGetValue(boolName, out var prev) && prev is bool prevBool && prevBool) return;
+        _lastValues[boolName] = value;
         TryActivate(boolName);
     }
     private void ItemPickup(SavedItem item)
@@ -241,6 +246,12 @@ internal class BuzzOnPickups : VibeSourceWithPunctuate
     {
         //this hook sees every PD write, so only bools flipping true are worth a buzz
         if (value is bool b && !b) return;
+        if (_lastValues.TryGetValue(fieldName, out var prev))
+        {
+            if (value is bool curBool && prev is bool prevBool && curBool == prevBool) return;
+            if (value is int curInt && prev is int prevInt && curInt <= prevInt) return;
+        }
+        _lastValues[fieldName] = value;
         TryActivate(fieldName);
     }
     private void ToolUnlock(ToolItem tool)
