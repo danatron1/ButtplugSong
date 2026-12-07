@@ -11,6 +11,8 @@ internal class BuzzOnPickups : VibeSourceWithPunctuate
     public bool ScaleWithWeighting { get => _scaleWithWeighting.value; set => _scaleWithWeighting.value = value; }
 
     private readonly Dictionary<string, WeightedEvent> KnownItems = new();
+    private string _lastPickupName = "";
+    private float _lastPickupTime;
     protected override string _punctuateReminderDescription => "collecting an item";
 
     public BuzzOnPickups() : base("Pickups", false, 50, 5, true)
@@ -21,6 +23,7 @@ internal class BuzzOnPickups : VibeSourceWithPunctuate
         ModHooks.OnMaxHealthUpHook += OnMaxHealthUp;
         ModHooks.OnMaxSilkUpHook += OnMaxSilkUp;
         ModHooks.OnToolUnlockHook += ToolUnlock;
+
 
         _scaleWithWeighting = Get<Toggle>("PickupsScaleWithWeighting");
         _scaleWithWeighting.SetupSaving(true).DependsOn(_enabled);
@@ -221,10 +224,15 @@ internal class BuzzOnPickups : VibeSourceWithPunctuate
     {
         //if (value) Log($"[DIAG] SetBool: {boolName} = true{(KnownItems.ContainsKey(boolName) ? " *** MATCH ***" : "")}");
         if (value) TryActivate(boolName);
+        TryActivate(boolName);
     }
     private void ItemPickup(SavedItem item)
     {
         //Log($"GOT ITEM: {item.GetType().Name} - {item.name} (unique: {item.IsUnique})");
+        //Get() calls Collect() for collectables, so one pickup fires both hooks
+        if (item.name == _lastPickupName && UnityEngine.Time.unscaledTime - _lastPickupTime < 0.5f) return;
+        _lastPickupName = item.name;
+        _lastPickupTime = UnityEngine.Time.unscaledTime;
         TryActivate(item.name);
     }
     private void ToolUnlock(ToolItem tool)

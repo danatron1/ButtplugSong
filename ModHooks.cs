@@ -222,7 +222,8 @@ internal static class ModHooks
 
                     foreach (var method in type.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly))
                     {
-                        if (method.Name == nameof(SavedItem.Get) && !method.IsAbstract)
+                        //collectables grant through Collect(), which never routes through Get
+                        if ((method.Name == nameof(SavedItem.Get) || method.Name == "Collect") && !method.IsAbstract)
                             methods.Add(method);
                     }
                 }
@@ -236,4 +237,5 @@ internal static class ModHooks
             OnItemPickupHook?.Invoke(__instance);
         }
     }
+
 }
