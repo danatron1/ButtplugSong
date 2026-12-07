@@ -100,6 +100,8 @@ internal static class ModHooks
     {
         OnSetIntHook?.Invoke(intName, value);
     }
+    internal static void RaiseSetBool(string name, bool value) => OnSetBoolHook?.Invoke(name, value);
+    internal static void RaiseSetInt(string name, int value) => OnSetIntHook?.Invoke(name, value);
 
     //Controller rumble
     public static event Action<string?>? OnRumbleHook;
@@ -222,7 +224,8 @@ internal static class ModHooks
 
                     foreach (var method in type.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly))
                     {
-                        if (method.Name == nameof(SavedItem.Get) && !method.IsAbstract)
+                        //collectables grant through Collect(), which never routes through Get
+                        if ((method.Name == nameof(SavedItem.Get) || method.Name == "Collect") && !method.IsAbstract)
                             methods.Add(method);
                     }
                 }
@@ -235,5 +238,15 @@ internal static class ModHooks
         {
             OnItemPickupHook?.Invoke(__instance);
         }
+    }
+
+    public static event Action<string, object>? OnPlayerDataSetVariableHook;
+
+    //SetPlayerDataBool and PlayerDataBoolOperation write through this, bypassing SetBool/SetInt
+    [HarmonyPatch(typeof(GenericVariableExtension.VariableExtensionsGeneric), nameof(GenericVariableExtension.VariableExtensionsGeneric.SetVariable), typeof(object), typeof(string), typeof(object), typeof(Type))]
+    [HarmonyPostfix]
+    private static void OnSetVariable(object __0, string __1, object __2)
+    {
+        if (__0 is PlayerData) OnPlayerDataSetVariableHook?.Invoke(__1, __2);
     }
 }

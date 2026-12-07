@@ -11,6 +11,9 @@ internal class BuzzOnPickups : VibeSourceWithPunctuate
     public bool ScaleWithWeighting { get => _scaleWithWeighting.value; set => _scaleWithWeighting.value = value; }
 
     private readonly Dictionary<string, WeightedEvent> KnownItems = new();
+    private readonly Dictionary<string, object> _lastValues = new();
+    private string _lastPickupName = "";
+    private float _lastPickupTime;
     protected override string _punctuateReminderDescription => "collecting an item";
 
     public BuzzOnPickups() : base("Pickups", false, 50, 5, true)
@@ -21,6 +24,8 @@ internal class BuzzOnPickups : VibeSourceWithPunctuate
         ModHooks.OnMaxHealthUpHook += OnMaxHealthUp;
         ModHooks.OnMaxSilkUpHook += OnMaxSilkUp;
         ModHooks.OnToolUnlockHook += ToolUnlock;
+        ModHooks.OnPlayerDataSetVariableHook += OnPlayerDataSetVariable;
+
 
         _scaleWithWeighting = Get<Toggle>("PickupsScaleWithWeighting");
         _scaleWithWeighting.SetupSaving(true).DependsOn(_enabled);
@@ -142,7 +147,8 @@ internal class BuzzOnPickups : VibeSourceWithPunctuate
 
         MapCategory(CreateUI("Keys", 0.6f, true, true),
             "Architect Key", "Belltown House Key", "Craw Summons", "Dock Key",
-            "Slab Key", "Simple Key", "Ward Boss Key", "Ward Key");
+            "Slab Key", "Simple Key", "Ward Boss Key", "Ward Key",
+            "HasSlabKeyA", "HasSlabKeyB", "HasSlabKeyC"); //slab keys are set with SetPlayerDataBool, so they arrive as PD field names
 
         MapCategory(CreateUI("BellhomeUpgrades", 0.4f, true),
             "Crawbell", "Farsight", "Materium",
@@ -192,6 +198,8 @@ internal class BuzzOnPickups : VibeSourceWithPunctuate
 
         #endregion
 
+        //poll the rows that are real PD fields, for writes that skip every hook
+        PlayerDataPoller.EnsureExists().Track(KnownItems.Keys);
 
         WeightedEvent CreateUI(string identifier, float defaultWeight, bool defaultOn, bool gapBelow = false, string? categoryLabel = null)
         {
@@ -215,17 +223,38 @@ internal class BuzzOnPickups : VibeSourceWithPunctuate
     private void OnSetInt(string intName, int value)
     {
         //Log($"[DIAG] SetInt: {intName} = {value}{(KnownItems.ContainsKey(intName) ? " *** MATCH ***" : "")}");
+        if (_lastValues.TryGetValue(intName, out var prev) && prev is int prevInt && value <= prevInt) return;
+        _lastValues[intName] = value;
         TryActivate(intName);
     }
     private void OnSetBool(string boolName, bool value)
     {
         //if (value) Log($"[DIAG] SetBool: {boolName} = true{(KnownItems.ContainsKey(boolName) ? " *** MATCH ***" : "")}");
-        if (value) TryActivate(boolName);
+        if (!value) return;
+        if (_lastValues.TryGetValue(boolName, out var prev) && prev is bool prevBool && prevBool) return;
+        _lastValues[boolName] = value;
+        TryActivate(boolName);
     }
     private void ItemPickup(SavedItem item)
     {
         //Log($"GOT ITEM: {item.GetType().Name} - {item.name} (unique: {item.IsUnique})");
+        //Get() calls Collect() for collectables, so one pickup fires both hooks
+        if (item.name == _lastPickupName && UnityEngine.Time.unscaledTime - _lastPickupTime < 0.5f) return;
+        _lastPickupName = item.name;
+        _lastPickupTime = UnityEngine.Time.unscaledTime;
         TryActivate(item.name);
+    }
+    private void OnPlayerDataSetVariable(string fieldName, object value)
+    {
+        //this hook sees every PD write, so only bools flipping true are worth a buzz
+        if (value is bool b && !b) return;
+        if (_lastValues.TryGetValue(fieldName, out var prev))
+        {
+            if (value is bool curBool && prev is bool prevBool && curBool == prevBool) return;
+            if (value is int curInt && prev is int prevInt && curInt <= prevInt) return;
+        }
+        _lastValues[fieldName] = value;
+        TryActivate(fieldName);
     }
     private void ToolUnlock(ToolItem tool)
     {
