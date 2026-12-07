@@ -23,6 +23,7 @@ internal class BuzzOnPickups : VibeSourceWithPunctuate
         ModHooks.OnMaxHealthUpHook += OnMaxHealthUp;
         ModHooks.OnMaxSilkUpHook += OnMaxSilkUp;
         ModHooks.OnToolUnlockHook += ToolUnlock;
+        ModHooks.OnPlayerDataSetVariableHook += OnPlayerDataSetVariable;
 
 
         _scaleWithWeighting = Get<Toggle>("PickupsScaleWithWeighting");
@@ -145,7 +146,8 @@ internal class BuzzOnPickups : VibeSourceWithPunctuate
 
         MapCategory(CreateUI("Keys", 0.6f, true, true),
             "Architect Key", "Belltown House Key", "Craw Summons", "Dock Key",
-            "Slab Key", "Simple Key", "Ward Boss Key", "Ward Key");
+            "Slab Key", "Simple Key", "Ward Boss Key", "Ward Key",
+            "HasSlabKeyA", "HasSlabKeyB", "HasSlabKeyC"); //slab keys are set with SetPlayerDataBool, so they arrive as PD field names
 
         MapCategory(CreateUI("BellhomeUpgrades", 0.4f, true),
             "Crawbell", "Farsight", "Materium",
@@ -234,6 +236,12 @@ internal class BuzzOnPickups : VibeSourceWithPunctuate
         _lastPickupName = item.name;
         _lastPickupTime = UnityEngine.Time.unscaledTime;
         TryActivate(item.name);
+    }
+    private void OnPlayerDataSetVariable(string fieldName, object value)
+    {
+        //this hook sees every PD write, so only bools flipping true are worth a buzz
+        if (value is bool b && !b) return;
+        TryActivate(fieldName);
     }
     private void ToolUnlock(ToolItem tool)
     {

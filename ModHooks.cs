@@ -238,4 +238,13 @@ internal static class ModHooks
         }
     }
 
+    public static event Action<string, object>? OnPlayerDataSetVariableHook;
+
+    //SetPlayerDataBool and PlayerDataBoolOperation write through this, bypassing SetBool/SetInt
+    [HarmonyPatch(typeof(GenericVariableExtension.VariableExtensionsGeneric), nameof(GenericVariableExtension.VariableExtensionsGeneric.SetVariable), typeof(object), typeof(string), typeof(object), typeof(Type))]
+    [HarmonyPostfix]
+    private static void OnSetVariable(object __0, string __1, object __2)
+    {
+        if (__0 is PlayerData) OnPlayerDataSetVariableHook?.Invoke(__1, __2);
+    }
 }
