@@ -14,6 +14,7 @@ public class ButtplugRawClient
 {
     private ClientWebSocket _ws;
     private int _msgIdCounter;
+    private int _generation;
     private readonly ConcurrentDictionary<int, TaskCompletionSource<JToken>> _pending = new();
     private readonly Action<string> _log;
     private CancellationTokenSource _cts;
@@ -33,13 +34,23 @@ public class ButtplugRawClient
 
     public async Task ConnectAsync(string address, int port)
     {
+        if (_ws != null) Disconnect();
+
         _ws = new ClientWebSocket();
         _cts = new CancellationTokenSource();
 
         var uri = new Uri($"ws://{address}:{port}/buttplug");
-        await _ws.ConnectAsync(uri, _cts.Token);
+        try
+        {
+            await _ws.ConnectAsync(uri, _cts.Token);
+        }
+        catch
+        {
+            Disconnect();
+            throw;
+        }
 
-        StartReceiveLoop();
+        _ = StartReceiveLoop();
 
         int id = NextId();
         var tcs = RegisterPending(id);
@@ -48,21 +59,26 @@ public class ButtplugRawClient
         var timeoutTask = Task.Delay(5000);
         var result = await Task.WhenAny(tcs.Task, timeoutTask);
         if (result == timeoutTask)
+        {
+            Disconnect();
             throw new TimeoutException("Handshake timeout");
+        }
+        if (tcs.Task.IsCanceled)
+            throw new OperationCanceledException("Disconnected during handshake");
     }
 
     public void Disconnect()
     {
-        try { _cts?.Cancel(); } catch { }
-        try
-        {
-            if (_ws != null && _ws.State == WebSocketState.Open)
-                _ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "", CancellationToken.None).Wait(1000);
-        }
-        catch { }
+        Interlocked.Increment(ref _generation);
+        var ws = _ws;
+        var cts = _cts;
         _ws = null;
         _cts = null;
+        try { cts?.Cancel(); } catch { }
+        try { ws?.Abort(); } catch { }
+        try { ws?.Dispose(); } catch { }
         Devices.Clear();
+        foreach (var kv in _pending) kv.Value.TrySetCanceled();
         _pending.Clear();
     }
 
@@ -138,7 +154,7 @@ public class ButtplugRawClient
 
         return tcs.Task.ContinueWith(t =>
         {
-            if (t.IsFaulted || t.Result == null) return (double?)null;
+            if (t.IsCanceled || t.IsFaulted || t.Result == null) return (double?)null;
             try
             {
                 var data = t.Result["Data"];
@@ -161,18 +177,23 @@ public class ButtplugRawClient
         });
     }
 
-    private async void StartReceiveLoop()
+    private async Task StartReceiveLoop()
     {
+        var ws = _ws;
+        var cts = _cts;
+        int generation = Volatile.Read(ref _generation);
+        if (ws == null || cts == null) return;
+
         var buffer = new byte[8192];
         var messageBuffer = new StringBuilder();
         try
         {
-            while (_ws != null && _ws.State == WebSocketState.Open && _cts != null && !_cts.IsCancellationRequested)
+            while (ws.State == WebSocketState.Open && !cts.IsCancellationRequested)
             {
                 WebSocketReceiveResult result;
                 try
                 {
-                    result = await _ws.ReceiveAsync(new ArraySegment<byte>(buffer), _cts.Token);
+                    result = await ws.ReceiveAsync(new ArraySegment<byte>(buffer), cts.Token);
                 }
                 catch (OperationCanceledException) { break; }
                 catch (Exception ex)
@@ -199,8 +220,11 @@ public class ButtplugRawClient
             _log($"Receive loop ended: {ex.Message}");
         }
 
-        Devices.Clear();
-        ServerDisconnect?.Invoke();
+        if (generation == Volatile.Read(ref _generation))
+        {
+            Devices.Clear();
+            ServerDisconnect?.Invoke();
+        }
     }
 
     private async Task SendAsync(string msg)
@@ -282,7 +306,7 @@ public class ButtplugRawClient
     {
         var device = ParseDevice(body);
         if (device == null) return;
-        Devices.RemoveAll(d => d.Index == device.Index);
+        if (Devices.Any(d => d.Index == device.Index)) return;
         Devices.Add(device);
         DeviceAdded?.Invoke(device);
     }
@@ -304,11 +328,12 @@ public class ButtplugRawClient
     {
         var devicesArray = body["Devices"] as JArray;
         if (devicesArray == null) return;
-        foreach (JObject devObj in devicesArray)
+        foreach (JToken token in devicesArray)
         {
+            if (token is not JObject devObj) continue;
             var device = ParseDevice(devObj);
             if (device == null) continue;
-            Devices.RemoveAll(d => d.Index == device.Index);
+            if (Devices.Any(d => d.Index == device.Index)) continue;
             Devices.Add(device);
             DeviceAdded?.Invoke(device);
         }
@@ -380,8 +405,9 @@ public class ButtplugRawClient
         var arr = sensorRead as JArray;
         if (arr != null)
         {
-            foreach (JObject sensor in arr)
+            foreach (JToken token in arr)
             {
+                if (token is not JObject sensor) continue;
                 string sType = sensor.Value<string>("SensorType");
                 if (sType == "Battery") return true;
             }
