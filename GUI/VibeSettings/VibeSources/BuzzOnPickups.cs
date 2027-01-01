@@ -13,6 +13,10 @@ internal class BuzzOnPickups : VibeSourceWithPunctuate
 
     private readonly Dictionary<string, WeightedEvent> KnownItems = new();
     private readonly WeightedEvent _unlistedItems;
+    private readonly Dictionary<string, object> _lastValues = new();
+    private object? _lastPdRef;
+    private WeightedEvent? _lastActivatedEvent;
+    private int _lastActivatedFrame = -1;
     protected override string _punctuateReminderDescription => "collecting an item";
 
     public BuzzOnPickups() : base("Pickups", false, 50, 5, true)
@@ -23,6 +27,7 @@ internal class BuzzOnPickups : VibeSourceWithPunctuate
         ModHooks.OnMaxHealthUpHook += OnMaxHealthUp;
         ModHooks.OnMaxSilkUpHook += OnMaxSilkUp;
         ModHooks.OnToolUnlockHook += ToolUnlock;
+        ModHooks.OnPlayerDataSetVariableHook += OnPlayerDataSetVariable;
 
         _scaleWithWeighting = Get<Toggle>("PickupsScaleWithWeighting");
         _scaleWithWeighting.SetupSaving(true).DependsOn(_enabled);
@@ -144,7 +149,8 @@ internal class BuzzOnPickups : VibeSourceWithPunctuate
 
         MapCategory(CreateUI("Keys", 0.6f, true, true),
             "Architect Key", "Belltown House Key", "Craw Summons", "Dock Key",
-            "Slab Key", "Simple Key", "Ward Boss Key", "Ward Key");
+            "Slab Key", "Simple Key", "Ward Boss Key", "Ward Key",
+            "HasSlabKeyA", "HasSlabKeyB", "HasSlabKeyC");
 
         MapCategory(CreateUI("BellhomeUpgrades", 0.4f, true),
             "Crawbell", "Farsight", "Materium",
@@ -201,6 +207,10 @@ internal class BuzzOnPickups : VibeSourceWithPunctuate
         _unlistedItems = CreateUI("UnlistedItems", 0.5f, true, true);
 
 
+        var poller = PlayerDataPoller.EnsureExists();
+        poller.Track(KnownItems.Keys);
+        poller.BaselineSeeded += OnBaselineSeeded;
+
         WeightedEvent CreateUI(string identifier, float defaultWeight, bool defaultOn, bool gapBelow = false, string? categoryLabel = null)
         {
             return WeightedEvent.CreateWithUI(identifier, defaultWeight, defaultOn, parent, this, _enabled, _scaleWithWeighting, !gapBelow, categoryLabel);
@@ -221,15 +231,40 @@ internal class BuzzOnPickups : VibeSourceWithPunctuate
         }
         _unlistedItems.Load(preset);
     }
+    private void SyncPlayerDataRef()
+    {
+        if (PlayerData.HasInstance && !ReferenceEquals(PlayerData.instance, _lastPdRef))
+        {
+            _lastPdRef = PlayerData.instance;
+            _lastValues.Clear();
+        }
+    }
+    private void OnBaselineSeeded(object pd, IReadOnlyDictionary<string, object> snapshot)
+    {
+        _lastPdRef = pd;
+        _lastValues.Clear();
+        foreach (var kv in snapshot) _lastValues[kv.Key] = kv.Value;
+    }
     private void OnSetInt(string intName, int value)
     {
-        //Log($"[DIAG] SetInt: {intName} = {value}{(KnownItems.ContainsKey(intName) ? " *** MATCH ***" : "")}");
+        SyncPlayerDataRef();
+        int prevInt = _lastValues.TryGetValue(intName, out var prev) && prev is int pi ? pi : 0;
+        _lastValues[intName] = value;
+        if (value <= prevInt) return;
         TryActivate(intName);
     }
     private void OnSetBool(string boolName, bool value)
     {
-        //if (value) Log($"[DIAG] SetBool: {boolName} = true{(KnownItems.ContainsKey(boolName) ? " *** MATCH ***" : "")}");
-        if (value) TryActivate(boolName);
+        SyncPlayerDataRef();
+        bool prevBool = _lastValues.TryGetValue(boolName, out var prev) && prev is bool pb && pb;
+        _lastValues[boolName] = value;
+        if (!value || prevBool) return;
+        TryActivate(boolName);
+    }
+    private void OnPlayerDataSetVariable(string fieldName, object value)
+    {
+        if (value is bool b) OnSetBool(fieldName, b);
+        else if (value is int i) OnSetInt(fieldName, i);
     }
     private void ItemPickup(SavedItem item)
     {
@@ -250,6 +285,10 @@ internal class BuzzOnPickups : VibeSourceWithPunctuate
     private void Activate(WeightedEvent weightedEvent)
     {
         if (!weightedEvent.Enabled) return;
+        int frame = UnityEngine.Time.frameCount;
+        if (ReferenceEquals(weightedEvent, _lastActivatedEvent) && frame == _lastActivatedFrame) return;
+        _lastActivatedEvent = weightedEvent;
+        _lastActivatedFrame = frame;
         if (!ScaleWithWeighting) Activate(weightedEvent.EnabledText);
         else Activate(weightedEvent.Weight, weightedEvent.EnabledText);
     }

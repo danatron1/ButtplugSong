@@ -101,6 +101,30 @@ internal static class ModHooks
         OnSetIntHook?.Invoke(intName, value);
     }
 
+    [HarmonyPatch(typeof(PlayerData), nameof(PlayerData.IntAdd))]
+    [HarmonyPostfix]
+    private static void OnIntAdd(PlayerData __instance, string intName)
+    {
+        OnSetIntHook?.Invoke(intName, __instance.GetInt(intName));
+    }
+
+    internal static void RaiseSetBool(string name, bool value) => OnSetBoolHook?.Invoke(name, value);
+    internal static void RaiseSetInt(string name, int value) => OnSetIntHook?.Invoke(name, value);
+
+    internal static event Action? OnPlayerDataLoadedHook;
+    [HarmonyPatch(typeof(GameManager), "SetLoadedGameData", typeof(SaveGameData), typeof(int))]
+    [HarmonyPostfix]
+    private static void OnSetLoadedGameData()
+    {
+        OnPlayerDataLoadedHook?.Invoke();
+    }
+    [HarmonyPatch(typeof(GameManager), nameof(GameManager.StartNewGame), typeof(bool), typeof(bool))]
+    [HarmonyPostfix]
+    private static void OnStartNewGame()
+    {
+        OnPlayerDataLoadedHook?.Invoke();
+    }
+
     //Controller rumble
     public static event Action<string?>? OnRumbleHook;
 
@@ -199,6 +223,8 @@ internal static class ModHooks
     [HarmonyPatch]
     private static class SavedItemGetPatch
     {
+        [ThreadStatic]
+        private static int _dispatchDepth;
 
         static IEnumerable<MethodBase> TargetMethods()
         {
@@ -222,7 +248,8 @@ internal static class ModHooks
 
                     foreach (var method in type.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly))
                     {
-                        if (method.Name == nameof(SavedItem.Get) && !method.IsAbstract)
+                        // collectables grant through Collect directly without calling Get
+                        if ((method.Name == nameof(SavedItem.Get) || method.Name == "Collect") && !method.IsAbstract)
                             methods.Add(method);
                     }
                 }
@@ -233,7 +260,24 @@ internal static class ModHooks
         [HarmonyPrefix]
         static void Prefix(SavedItem __instance)
         {
-            OnItemPickupHook?.Invoke(__instance);
+            _dispatchDepth++;
+            if (_dispatchDepth == 1 && __instance != null)
+                OnItemPickupHook?.Invoke(__instance);
         }
+
+        [HarmonyFinalizer]
+        static void Finalizer()
+        {
+            if (_dispatchDepth > 0) _dispatchDepth--;
+        }
+    }
+
+    public static event Action<string, object>? OnPlayerDataSetVariableHook;
+
+    [HarmonyPatch(typeof(TeamCherry.SharedUtils.VariableExtensions), nameof(TeamCherry.SharedUtils.VariableExtensions.SetVariable), typeof(TeamCherry.SharedUtils.IIncludeVariableExtensions), typeof(string), typeof(object), typeof(Type))]
+    [HarmonyPostfix]
+    private static void OnSetVariable(TeamCherry.SharedUtils.IIncludeVariableExtensions __0, string __1, object __2)
+    {
+        if (__0 is PlayerData) OnPlayerDataSetVariableHook?.Invoke(__1, __2);
     }
 }
