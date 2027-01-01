@@ -59,13 +59,13 @@ internal static class ModHooks
     }
 
     //Death
-    public static event Action<HeroController, bool, bool>? OnBeforeDeathHook;
+    public static event Action<HeroController, bool>? OnBeforeDeathHook;
 
     [HarmonyPatch(typeof(HeroController), nameof(HeroController.Die))]
     [HarmonyPrefix]
-    private static void OnBeforePlayerDead(HeroController __instance, bool nonLethal, bool frostDeath)
+    private static void OnBeforePlayerDead(HeroController __instance, bool nonLethal)
     {
-        OnBeforeDeathHook?.Invoke(__instance, nonLethal, frostDeath);
+        OnBeforeDeathHook?.Invoke(__instance, nonLethal);
     }
     public static event Action<GameManager>? OnAfterDeathHook;
 
