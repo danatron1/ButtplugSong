@@ -85,7 +85,7 @@ internal class BuzzOnDeath : VibeSourceWithPunctuate
         }
     } = null;
     private void RaiseMinimumChanged<T>(ChangeEvent<T> evt) => _minimumDefault?.UpdateReminderText();
-    private void OnDeathBefore(HeroController manager, bool nonLethal, bool frostDeath)
+    private void OnDeathBefore(HeroController manager, bool nonLethal)
     {
         if (manager.gm.IsMemoryScene()) nonLethal = true;
         if (Enabled && (IncludeNonLethal || !nonLethal)) Activate();
